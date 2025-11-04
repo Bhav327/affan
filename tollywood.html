@@ -1,0 +1,207 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Tollywood Shows — South Bangalore</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <style>
+    body{font-family:Arial,Helvetica,sans-serif;background:#f4f7fb;color:#111;margin:0;padding:18px}
+    header{display:flex;align-items:center;justify-content:space-between}
+    h1{margin:0;font-size:20px}
+    .layout{display:flex;gap:18px;margin-top:18px}
+    .panel{background:white;padding:14px;border-radius:8px;box-shadow:0 6px 18px rgba(20,20,40,0.06)}
+    .left{flex:1}
+    .right{width:360px}
+    label{display:block;margin-top:8px;font-size:13px;color:#444}
+    select,input[type=text]{width:100%;padding:8px;border-radius:6px;border:1px solid #ddd}
+    button{margin-top:12px;padding:10px 12px;border:none;background:#2b6cff;color:white;border-radius:6px;cursor:pointer}
+    .show-item{padding:10px;border-bottom:1px solid #eee;display:flex;justify-content:space-between;align-items:center}
+    .seat{display:inline-block;border:1px solid #cfcfcf;padding:6px 8px;border-radius:4px;margin:4px;cursor:pointer}
+    .seat.booked{background:#eee;color:#999;cursor:not-allowed}
+    .seat.selected{background:#2b6cff;color:#fff}
+    .info{font-size:13px;color:#666}
+    .small{font-size:12px;color:#666}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Tollywood Shows — South Bangalore</h1>
+    <div class="small">Demo booking app — sample theatres in South Bangalore</div>
+  </header>
+
+  <div class="layout">
+    <div class="left panel">
+      <label>Area (filter)</label>
+      <select id="area">
+        <option value="">All</option>
+        <option>Jayanagar</option>
+        <option>Koramangala</option>
+        <option>HSR Layout</option>
+        <option>JP Nagar</option>
+        <option>BTM Layout</option>
+        <option>Madiwala</option>
+        <option>Bannerghatta Road</option>
+      </select>
+
+      <label>Search theatre</label>
+      <input id="q" placeholder="Search by name or area" />
+
+      <button id="loadTheatres">Load Theatres</button>
+
+      <div id="theatresList" style="margin-top:12px"></div>
+
+      <hr>
+
+      <div id="showsSection">
+        <h3>Shows</h3>
+        <div id="showsList"></div>
+      </div>
+    </div>
+
+    <div class="right panel">
+      <h3>Booking</h3>
+      <div id="selectedShowArea"><div class="info">Select a show to view seats.</div></div>
+
+      <div id="seatMap" style="margin-top:12px"></div>
+
+      <div id="bookingForm" style="display:none;margin-top:12px">
+        <label>Name</label>
+        <input id="name" />
+        <label>Phone</label>
+        <input id="phone" />
+        <label>Email</label>
+        <input id="email" />
+        <button id="confirmBtn">Confirm Booking</button>
+      </div>
+
+      <div id="bookingResult" style="margin-top:12px"></div>
+    </div>
+  </div>
+
+<script>
+const api = (path) => fetch(path).then(r=>r.json());
+
+document.getElementById('loadTheatres').addEventListener('click', loadTheatres);
+document.getElementById('area').addEventListener('change', loadTheatres);
+
+async function loadTheatres(){
+  const area = document.getElementById('area').value;
+  const q = document.getElementById('q').value;
+  const params = new URLSearchParams();
+  if(area) params.set('area', area);
+  if(q) params.set('q', q);
+  const data = await api('/api/theatres?'+params.toString());
+  const list = data.theatres || [];
+  const container = document.getElementById('theatresList');
+  container.innerHTML = '';
+  list.forEach(t=>{
+    const div = document.createElement('div');
+    div.className='show-item';
+    div.innerHTML = `<div><strong>${t.name}</strong><div class="small">${t.area}</div></div>
+                     <div><button onclick="loadShows('${t.id}')">View Shows</button></div>`;
+    container.appendChild(div);
+  });
+}
+
+async function loadShows(theatre_id){
+  const data = await api(/api/shows?theatre_id=${encodeURIComponent(theatre_id)}&lang=Telugu);
+  const shows = data.shows || [];
+  const container = document.getElementById('showsList');
+  container.innerHTML = '';
+  shows.forEach(s=>{
+    const div = document.createElement('div');
+    div.className='show-item';
+    div.innerHTML = `<div>
+      <div><strong>${s.movie_title}</strong></div>
+      <div class="small">${s.theatre_name} — ${s.date} ${s.time}</div>
+      <div class="small">${s.available_seats} seats</div>
+    </div>
+    <div><button onclick="viewShow('${s.id}')">Select</button></div>`;
+    container.appendChild(div);
+  });
+}
+
+let currentShow = null;
+let selectedSeats = [];
+
+async function viewShow(show_id){
+  const data = await api(/api/show/${encodeURIComponent(show_id)});
+  if(data.error){ alert(data.error); return; }
+  const s = data.show;
+  currentShow = s;
+  document.getElementById('selectedShowArea').innerHTML = <div><strong>${s.movie_title}</strong><div class="small">${s.theatre_name} — ${s.date} ${s.time}</div></div>;
+  renderSeatMap(s.seats);
+}
+
+function renderSeatMap(seats){
+  selectedSeats = [];
+  const map = document.getElementById('seatMap');
+  map.innerHTML = '';
+  // seats arranged as rows; seat id like "A1"
+  // group by row letter
+  const rows = {};
+  seats.forEach(se => {
+    const row = se.label.charAt(0);
+    if(!rows[row]) rows[row] = [];
+    rows[row].push(se);
+  });
+  Object.keys(rows).sort().forEach(r=>{
+    const rowDiv = document.createElement('div');
+    rowDiv.style.marginBottom = '6px';
+    rows[r].forEach(se => {
+      const span = document.createElement('span');
+      span.className = 'seat' + (se.status!=='available' ? ' booked' : '');
+      span.textContent = se.label;
+      span.onclick = () => {
+        if(se.status !== 'available') return;
+        if(selectedSeats.includes(se.label)){
+          selectedSeats = selectedSeats.filter(x => x !== se.label);
+          span.classList.remove('selected');
+        } else {
+          selectedSeats.push(se.label);
+          span.classList.add('selected');
+        }
+        toggleBookingForm();
+      };
+      rowDiv.appendChild(span);
+    });
+    map.appendChild(rowDiv);
+  });
+  document.getElementById('bookingForm').style.display = 'none';
+  document.getElementById('bookingResult').innerHTML = '';
+}
+
+function toggleBookingForm(){
+  const btn = document.getElementById('bookingForm');
+  if(selectedSeats.length > 0) btn.style.display = 'block';
+  else btn.style.display = 'none';
+}
+
+document.getElementById('confirmBtn').addEventListener('click', async ()=>{
+  const name = document.getElementById('name').value.trim();
+  const phone = document.getElementById('phone').value.trim();
+  const email = document.getElementById('email').value.trim();
+  if(!currentShow || selectedSeats.length===0){ alert('Select show and seats'); return; }
+  if(!name){ alert('Enter name'); return; }
+  const payload = {
+    show_id: currentShow.id,
+    seats: selectedSeats,
+    user: {name, phone, email}
+  };
+  const resp = await fetch('/api/book', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify(payload)
+  });
+  const json = await resp.json();
+  if(!resp.ok){
+    alert(json.error || 'Booking failed');
+    return;
+  }
+  document.getElementById('bookingResult').innerHTML = <div><strong>Booking Confirmed</strong><div class="small">Booking ID: ${json.booking.booking_id}</div><div class="small">Seats: ${json.booking.seats.map(s=>s.label).join(', ')}</div><div class="small">Amount: ₹${json.booking.amount}</div></div>;
+  // refresh seatmap for updated show state
+  viewShow(currentShow.id);
+});
+</script>
+</body>
+</html>
